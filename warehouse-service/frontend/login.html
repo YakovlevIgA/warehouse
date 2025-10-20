@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Warehouse Control — Login/Register</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 400px; margin: 50px auto; }
+        input, select, button { width: 100%; padding: 8px; margin: 5px 0; }
+        .hidden { display: none; }
+        .error { color: red; }
+    </style>
+</head>
+<body>
+<h2>Login</h2>
+<div id="login-form">
+    <input type="text" id="username" placeholder="Username" />
+    <input type="password" id="password" placeholder="Password" />
+    <button onclick="login()">Login</button>
+    <p class="error" id="login-error"></p>
+    <p>No account? <a href="#" onclick="toggleRegister()">Register here</a></p>
+</div>
+
+<div id="register-form" class="hidden">
+    <h2>Register</h2>
+    <input type="text" id="reg-username" placeholder="Username" />
+    <input type="password" id="reg-password" placeholder="Password" />
+    <input type="email" id="reg-email" placeholder="Email" />
+    <select id="reg-role">
+        <option value="user">User</option>
+        <option value="manager">Manager</option>
+        <option value="admin">Admin</option>
+    </select>
+    <button onclick="register()">Register</button>
+    <p class="error" id="register-error"></p>
+    <p>Already have account? <a href="#" onclick="toggleRegister()">Login here</a></p>
+</div>
+
+<script>
+    const API_BASE = '/v1'; // Используем относительный путь для SPA в контейнере
+
+    function toggleRegister() {
+        document.getElementById('login-form').classList.toggle('hidden');
+        document.getElementById('register-form').classList.toggle('hidden');
+    }
+
+    async function login() {
+        const username = document.getElementById('username').value;
+        const password = document.getElementById('password').value;
+        const errEl = document.getElementById('login-error');
+        errEl.textContent = '';
+
+        try {
+            const res = await fetch(`${API_BASE}/login`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username, password })
+            });
+
+            if (!res.ok) throw new Error(await res.text());
+
+            const data = await res.json();
+            localStorage.setItem('access_token', data.access_token);
+            localStorage.setItem('refresh_token', data.refresh_token);
+            localStorage.setItem('role', data.role);
+
+            // Редирект на main.html
+            window.location.href = '/main';
+        } catch (err) {
+            errEl.textContent = 'Login failed: ' + err.message;
+        }
+    }
+
+    async function register() {
+        const username = document.getElementById('reg-username').value;
+        const password = document.getElementById('reg-password').value;
+        const email = document.getElementById('reg-email').value;
+        const role = document.getElementById('reg-role').value;
+        const errEl = document.getElementById('register-error');
+        errEl.textContent = '';
+
+        try {
+            const res = await fetch(`${API_BASE}/register`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username, password, email, role })
+            });
+
+            if (!res.ok) throw new Error(await res.text());
+
+            alert('Registration successful! Please login.');
+            toggleRegister();
+        } catch (err) {
+            errEl.textContent = 'Registration failed: ' + err.message;
+        }
+    }
+
+    // Если пользователь уже авторизован, перенаправляем сразу на main
+    const storedToken = localStorage.getItem('access_token');
+    if (storedToken) {
+        window.location.href = '/main';
+    }
+</script>
+</body>
+</html>

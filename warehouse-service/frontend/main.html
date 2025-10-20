@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Warehouse Control</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 900px; margin: 50px auto; }
+        table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+        th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+        th { background-color: #f2f2f2; }
+        button { padding: 5px 10px; margin-right: 5px; }
+        .hidden { display: none; }
+        #history-section { margin-top: 30px; }
+        #history-section h3 { margin-bottom: 5px; }
+        #deleted-section { margin-top: 30px; }
+    </style>
+</head>
+<body>
+<h2>Warehouse Inventory</h2>
+<button onclick="logout()">Logout</button>
+
+<!-- Список активных товаров -->
+<table>
+    <thead>
+    <tr>
+        <th>ID</th>
+        <th>Name</th>
+        <th>Description</th>
+        <th>Quantity</th>
+        <th>Actions</th>
+    </tr>
+    </thead>
+    <tbody id="items-table"></tbody>
+</table>
+
+<h3>Add / Update Item</h3>
+<input type="hidden" id="item-id" />
+<input type="text" id="item-name" placeholder="Name" />
+<input type="text" id="item-desc" placeholder="Description" />
+<input type="number" id="item-qty" placeholder="Quantity" />
+<button onclick="saveItem()">Save</button>
+<p id="item-error" style="color:red;"></p>
+
+<!-- История конкретного товара -->
+<div id="history-section" class="hidden">
+    <h3>Item History</h3>
+    <table>
+        <thead>
+        <tr>
+            <th>Action</th>
+            <th>Name</th>
+            <th>Description</th>
+            <th>Quantity</th>
+            <th>Changed At</th>
+            <th>Changed By</th>
+        </tr>
+        </thead>
+        <tbody id="history-table"></tbody>
+    </table>
+</div>
+
+<!-- История удалённых позиций по ID -->
+<div id="deleted-section">
+    <h3>Deleted Item History</h3>
+    <input type="number" id="deleted-item-id" placeholder="Enter deleted item ID" />
+    <button onclick="loadDeletedHistory()">Show Deleted</button>
+    <table>
+        <thead>
+        <tr>
+            <th>Action</th>
+            <th>Name</th>
+            <th>Description</th>
+            <th>Quantity</th>
+            <th>Changed At</th>
+            <th>Changed By</th>
+        </tr>
+        </thead>
+        <tbody id="deleted-history-table"></tbody>
+    </table>
+</div>
+
+<script>
+    const API_BASE = '/v1';
+    let role = localStorage.getItem('role');
+    if (!localStorage.getItem('access_token')) window.location.href = '/';
+
+    async function authFetch(url, options = {}) {
+        options.headers = options.headers || {};
+        options.headers['Authorization'] = 'Bearer ' + localStorage.getItem('access_token');
+
+        let res = await fetch(url, options);
+        if (res.status === 401) {
+            const refreshRes = await fetch(`${API_BASE}/refresh`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    access_token: localStorage.getItem('access_token'),
+                    refresh_token: localStorage.getItem('refresh_token')
+                })
+            });
+            if (!refreshRes.ok) { logout(); return; }
+            const data = await refreshRes.json();
+            localStorage.setItem('access_token', data.access_token);
+            localStorage.setItem('refresh_token', data.refresh_token);
+            options.headers['Authorization'] = 'Bearer ' + data.access_token;
+            res = await fetch(url, options);
+        }
+        return res;
+    }
+
+    async function loadItems() {
+        const res = await authFetch(`${API_BASE}/items`);
+        const json = await res.json();
+        const data = Array.isArray(json.data) ? json.data : [json.data];
+        const tbody = document.getElementById('items-table');
+        tbody.innerHTML = '';
+        data.forEach(item => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${item.id}</td>
+                <td>${item.name}</td>
+                <td>${item.description}</td>
+                <td>${item.quantity}</td>
+                <td>
+                    ${['admin','manager'].includes(role) ? `<button onclick="editItem(${item.id}, '${item.name}', '${item.description}', ${item.quantity})">Edit</button>` : ''}
+                    ${role === 'admin' ? `<button onclick="deleteItem(${item.id})">Delete</button>` : ''}
+                    <button onclick="loadHistory(${item.id})">History</button>
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+
+    function editItem(id, name, desc, qty) {
+        document.getElementById('item-id').value = id;
+        document.getElementById('item-name').value = name;
+        document.getElementById('item-desc').value = desc;
+        document.getElementById('item-qty').value = qty;
+    }
+
+    async function saveItem() {
+        const id = document.getElementById('item-id').value;
+        const name = document.getElementById('item-name').value;
+        const desc = document.getElementById('item-desc').value;
+        const qty = parseInt(document.getElementById('item-qty').value);
+        const errEl = document.getElementById('item-error');
+        errEl.textContent = '';
+
+        try {
+            let res;
+            if (id) {
+                res = await authFetch(`${API_BASE}/items/${id}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name, description: desc, quantity: qty })
+                });
+            } else {
+                res = await authFetch(`${API_BASE}/items`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name, description: desc, quantity: qty })
+                });
+            }
+            if (!res.ok) throw new Error(await res.text());
+            document.getElementById('item-id').value = '';
+            document.getElementById('item-name').value = '';
+            document.getElementById('item-desc').value = '';
+            document.getElementById('item-qty').value = '';
+            await loadItems();
+        } catch (err) {
+            errEl.textContent = 'Error: ' + err.message;
+        }
+    }
+
+    async function deleteItem(id) {
+        if (!confirm('Are you sure?')) return;
+        await authFetch(`${API_BASE}/items/${id}`, { method: 'DELETE' });
+        await loadItems();
+    }
+
+    async function loadHistory(itemId) {
+        const res = await authFetch(`${API_BASE}/items/${itemId}/history`);
+        if (!res.ok) { alert('Failed to load history'); return; }
+        const json = await res.json();
+        const history = json.data;
+        const tbody = document.getElementById('history-table');
+        tbody.innerHTML = '';
+        history.forEach(entry => {
+            const tr = document.createElement('tr');
+            const name = entry.new_name || entry.old_name || '';
+            const desc = entry.new_description || entry.old_description || '';
+            const qty = entry.new_quantity !== undefined ? entry.new_quantity : entry.old_quantity;
+            tr.innerHTML = `
+                <td>${entry.action}</td>
+                <td>${name}</td>
+                <td>${desc}</td>
+                <td>${qty}</td>
+                <td>${new Date(entry.changed_at).toLocaleString()}</td>
+                <td>${entry.changed_by}</td>
+            `;
+            tbody.appendChild(tr);
+        });
+        document.getElementById('history-section').classList.remove('hidden');
+    }
+
+    async function loadDeletedHistory() {
+        const itemId = document.getElementById('deleted-item-id').value;
+        if (!itemId) { alert('Enter deleted item ID'); return; }
+        const res = await authFetch(`${API_BASE}/items/${itemId}/history`);
+        if (!res.ok) { alert('Failed to load deleted item history'); return; }
+        const json = await res.json();
+        const history = json.data;
+        const tbody = document.getElementById('deleted-history-table');
+        tbody.innerHTML = '';
+        history.forEach(entry => {
+            if (entry.action === 'DELETE' || entry.old_name) { // показываем удалённые записи
+                const tr = document.createElement('tr');
+                const name = entry.new_name || entry.old_name || '';
+                const desc = entry.new_description || entry.old_description || '';
+                const qty = entry.new_quantity !== undefined ? entry.new_quantity : entry.old_quantity;
+                tr.innerHTML = `
+                    <td>${entry.action}</td>
+                    <td>${name}</td>
+                    <td>${desc}</td>
+                    <td>${qty}</td>
+                    <td>${new Date(entry.changed_at).toLocaleString()}</td>
+                    <td>${entry.changed_by}</td>
+                `;
+                tbody.appendChild(tr);
+            }
+        });
+    }
+
+    function logout() {
+        localStorage.clear();
+        window.location.href = '/';
+    }
+
+    loadItems();
+</script>
+</body>
+</html>

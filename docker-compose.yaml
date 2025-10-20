@@ -1,0 +1,63 @@
+version: "3.9"
+
+services:
+  auth-db:
+    image: postgres:15
+    container_name: auth-db
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: authdb
+    ports:
+      - "5432:5432"
+    volumes:
+      - auth-db-data:/var/lib/postgresql/data
+
+  auth:
+    build:
+      context: ./auth-service
+      dockerfile: dockerfile.auth
+    container_name: auth-service
+    ports:
+      - "50051:50051"
+    env_file:
+      - ./auth-service/.env
+    depends_on:
+      - auth-db
+    volumes:
+      - ./auth-service/private.pem:/app/private.pem
+      - ./auth-service/public.pem:/app/public.pem
+      - ./auth-service/migrations:/app/migrations
+    entrypoint: ["sh", "-c", "sleep 3 && ./auth-service"]
+
+  warehouse-db:
+    image: postgres:15
+    container_name: warehouse-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: 17051989
+      POSTGRES_DB: postgres
+    ports:
+      - "5433:5432"
+    volumes:
+      - warehouse-db-data:/var/lib/postgresql/data
+
+  warehouse:
+    build:
+      context: ./warehouse-service
+      dockerfile: dockerfile.warehouse
+    container_name: warehouse-service
+    ports:
+      - "8080:8080"
+    depends_on:
+      - warehouse-db
+      - auth
+    volumes:
+      - ./warehouse-service/migrations:/app/migrations
+      - ./warehouse-service/config.yaml:/app/config.yaml
+      - ./warehouse-service/frontend:/app/frontend   # фронт для dev
+    entrypoint: ["sh", "-c", "sleep 3 && ./warehouse-service"]
+
+volumes:
+  auth-db-data:
+  warehouse-db-data:
